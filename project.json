@@ -1,0 +1,9 @@
+{
+  "name": "Sphere Venn",
+  "cat": "Logic & Number",
+  "icon": "rings",
+  "img": "icons/sphere-venn.jpg",
+  "desc": "Rotatable Venn diagram on a sphere: from one pole, if p then not q; from the other, if q then not p.",
+  "path": "sphere-venn/",
+  "live": true
+}

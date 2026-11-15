@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sphere Venn</title>
+<style>
+  :root { --bg:#f5f3ee; --ink:#1d1f24; --muted:#6b6f78; --p:#2f6fd6; --q:#e0831a; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
+  #stage { position:fixed; inset:0; touch-action:none; cursor:grab; }
+  #stage.drag { cursor:grabbing; }
+  canvas { display:block; }
+  #caption { position:fixed; top:18px; left:16px; right:16px; text-align:center; pointer-events:none;
+    font-size:clamp(20px, 4.2vw, 34px); font-weight:600; line-height:1.25; }
+  #caption .p { color:var(--p); } #caption .q { color:var(--q); }
+  #formula { position:fixed; top:calc(18px + clamp(20px, 4.2vw, 34px)*1.4); left:0; right:0; text-align:center;
+    color:var(--muted); font-size:15px; pointer-events:none; }
+  #hint { position:fixed; bottom:14px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
+  .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); white-space:nowrap; font-weight:700;
+    color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
+  .lab.set { font-size:clamp(18px, 3.4vw, 28px); cursor:text; padding:2px 8px; border-radius:6px; outline:none; }
+  .lab.set:hover { background:rgba(255,255,255,.18); }
+  .lab.set[contenteditable="true"] { background:rgba(255,255,255,.92); color:var(--ink); text-shadow:none; cursor:text; }
+  .lab.band { color:#4a4d55; text-shadow:0 1px 2px rgba(255,255,255,.8); font-size:clamp(14px, 2.4vw, 19px); pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="caption"></div>
+<div id="formula"></div>
+<div id="lp" class="lab set" spellcheck="false">p</div>
+<div id="lq" class="lab set" spellcheck="false">q</div>
+<div id="lband" class="lab band"></div>
+<div id="hint">Drag to rotate · click <b>p</b> or <b>q</b> to rename</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from "three";
+
+const LAT = 30 * Math.PI / 180;             // the two circles sit at latitudes ±30°
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+camera.position.set(0, 0, 5.2);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(-2, 3, 4); scene.add(key);
+
+const globe = new THREE.Group(); scene.add(globe);
+const css = getComputedStyle(document.documentElement);
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, metalness: 0 });
+// SphereGeometry's poles are on the y axis; theta is measured down from +y.
+const capT = Math.PI / 2 - LAT;
+const pCap = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, 0, capT), mat(css.getPropertyValue("--p").trim()));
+const band = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, capT, 2 * LAT), mat(0xe9e5dc));
+const qCap = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, Math.PI - capT, capT), mat(css.getPropertyValue("--q").trim()));
+globe.add(pCap, band, qCap);
+const ringMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.5 });
+for (const s of [1, -1]) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.cos(LAT), 0.011, 12, 192), ringMat);
+  ring.rotation.x = Math.PI / 2; ring.position.y = s * Math.sin(LAT);
+  globe.add(ring);
+}
+globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.4, 0));   // start slightly from above, both caps in view
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h;
+  camera.fov = w < h ? 30 * Math.min(1.7, h / w) : 30;           // keep the whole sphere on narrow screens
+  camera.updateProjectionMatrix(); draw();
+}
+addEventListener("resize", resize);
+
+// ---- rotation: drag spins the globe about the axis perpendicular to the drag ----
+let drag = null;
+stage.addEventListener("pointerdown", e => {
+  drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+  stage.setPointerCapture(e.pointerId); stage.classList.add("drag");
+});
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  const ang = Math.hypot(dx, dy) * 3 / Math.min(innerWidth, innerHeight);
+  if (!ang) return;
+  const axis = new THREE.Vector3(dy, dx, 0).normalize();
+  globe.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, ang));
+  draw();
+});
+stage.addEventListener("pointerup", e => {
+  stage.classList.remove("drag");
+  const click = drag && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5;
+  drag = null;
+  if (!click) return;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1), camera);
+  const hit = ray.intersectObjects([pCap, qCap, band])[0];
+  if (hit && hit.object === pCap) edit(lp);
+  if (hit && hit.object === qCap) edit(lq);
+});
+
+// ---- labels ----
+const lp = document.getElementById("lp"), lq = document.getElementById("lq"), lb = document.getElementById("lband");
+const names = { p: "p", q: "q" };
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function edit(el) {
+  if (el.isContentEditable) return;
+  el.contentEditable = "true"; el.focus();
+  const r = document.createRange(); r.selectNodeContents(el);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+for (const [el, k] of [[lp, "p"], [lq, "q"]]) {
+  el.addEventListener("click", () => edit(el));
+  el.addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); el.blur(); }
+    if (e.key === "Escape") { el.textContent = names[k]; el.blur(); }
+  });
+  el.addEventListener("input", () => { names[k] = el.textContent.trim() || k; draw(); });
+  el.addEventListener("blur", () => { el.contentEditable = "false"; el.textContent = names[k]; draw(); });
+}
+
+// Point (unit sphere, local coords) at latitude clamped to [lo,hi], same azimuth as direction d.
+function onLat(d, lo, hi) {
+  const lat = Math.max(lo, Math.min(hi, Math.asin(Math.max(-1, Math.min(1, d.y)))));
+  let h = Math.hypot(d.x, d.z); const ax = h > 1e-6 ? d.x / h : 0, az = h > 1e-6 ? d.z / h : 1;
+  return new THREE.Vector3(Math.cos(lat) * ax, Math.sin(lat), Math.cos(lat) * az);
+}
+function place(el, local) {
+  const w = local.clone().applyQuaternion(globe.quaternion);
+  const facing = w.dot(camera.position.clone().sub(w).normalize());
+  const s = w.clone().project(camera);
+  el.style.left = ((s.x + 1) / 2 * innerWidth) + "px";
+  el.style.top = ((1 - s.y) / 2 * innerHeight) + "px";
+  el.style.visibility = facing > 0.12 || el.isContentEditable ? "visible" : "hidden";
+}
+
+const cap = document.getElementById("caption"), formula = document.getElementById("formula");
+const deg = Math.PI / 180;
+function draw() {
+  renderer.render(scene, camera);
+  const inv = globe.quaternion.clone().invert();
+  const v = new THREE.Vector3(0, 0, 1).applyQuaternion(inv);                  // toward viewer, in globe coords
+  const below = new THREE.Vector3(0, -0.45, 1).normalize().applyQuaternion(inv); // a bit below screen centre
+  place(lp, onLat(v, 52 * deg, 90 * deg));
+  place(lq, onLat(v, -90 * deg, -52 * deg));
+  place(lb, onLat(below, -16 * deg, 16 * deg));
+
+  const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
+  const view = v.y > 0.55 ? "p" : v.y < -0.55 ? "q" : "both";   // elevation beyond ~33° → looking at one end
+  if (view === "p") {
+    cap.innerHTML = `If ${P} then not ${Q}`; formula.textContent = "p → ¬q";
+    lb.textContent = "not " + names.q;
+  } else if (view === "q") {
+    cap.innerHTML = `If ${Q} then not ${P}`; formula.textContent = "q → ¬p";
+    lb.textContent = "not " + names.p;
+  } else {
+    cap.innerHTML = `${P} and ${Q} is always false`; formula.textContent = "¬(p ∧ q)";
+    lb.textContent = "neither";
+  }
+  if (!lp.isContentEditable) lp.textContent = names.p;
+  if (!lq.isContentEditable) lq.textContent = names.q;
+}
+resize();
+</script>
+</body>
+</html>
