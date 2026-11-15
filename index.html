@@ -16,17 +16,14 @@
   #caption .p { color:var(--p); } #caption .q { color:var(--q); }
   #formula { position:fixed; top:calc(18px + clamp(20px, 4.2vw, 34px)*1.4); left:0; right:0; text-align:center;
     color:var(--muted); font-size:15px; pointer-events:none; }
-  #latctl { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px;
-    color:var(--muted); font-size:12px; }
-  #latctl input { width:min(160px, 40vw); accent-color:var(--muted); }
-  #latv { min-width:3.2em; font-variant-numeric:tabular-nums; }
-  #hint { position:fixed; bottom:38px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
+  #hint { position:fixed; bottom:14px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
   .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); white-space:nowrap; font-weight:700;
     color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
-  .lab.set { font-size:clamp(18px, 3.4vw, 28px); cursor:text; padding:2px 8px; border-radius:6px; outline:none; }
+  .lab.set, .lab.band { font-size:clamp(18px, 3.4vw, 28px); padding:2px 8px; }   /* p, q and the band label share one size */
+  .lab.set { cursor:text; border-radius:6px; outline:none; }
   .lab.set:hover { background:rgba(255,255,255,.18); }
   .lab.set[contenteditable="true"] { background:rgba(255,255,255,.92); color:var(--ink); text-shadow:none; cursor:text; }
-  .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); font-size:clamp(18px, 3.4vw, 28px); padding:2px 8px; pointer-events:none; }
+  .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); pointer-events:none; }
 </style>
 </head>
 <body>
@@ -36,7 +33,6 @@
 <div id="lp" class="lab set" spellcheck="false">p</div>
 <div id="lq" class="lab set" spellcheck="false">q</div>
 <div id="lband" class="lab band"></div>
-<div id="latctl"><label for="lat">circles at ±</label><input id="lat" type="range" min="2" max="80" step="1" value="30"><span id="latv">30°</span></div>
 <div id="hint">Drag to rotate · click <b>p</b> or <b>q</b> to rename</div>
 
 <script type="importmap">
@@ -45,7 +41,7 @@
 <script type="module">
 import * as THREE from "three";
 
-let LAT = 30 * Math.PI / 180;               // the two circles sit at latitudes ±LAT (slider)
+let LAT = 25 * Math.PI / 180;               // circles at ±LAT: 25° seen from the equator → 55° seen from a pole
 const stage = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -68,7 +64,10 @@ const qCap = new THREE.Mesh(undefined, mat(css.getPropertyValue("--q").trim()));
 const ringMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.5 });
 const rings = [1, -1].map(s => { const r = new THREE.Mesh(undefined, ringMat); r.rotation.x = Math.PI / 2; r.userData.s = s; return r; });
 globe.add(pCap, band, qCap, ...rings);
+let builtLAT = null;
 function buildGeom() {
+  if (builtLAT !== null && Math.abs(builtLAT - LAT) < 0.002) return;
+  builtLAT = LAT;
   const capT = Math.PI / 2 - LAT;
   for (const m of [pCap, band, qCap, ...rings]) m.geometry.dispose();
   pCap.geometry = new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, 0, capT);
@@ -80,11 +79,6 @@ function buildGeom() {
   }
 }
 buildGeom();
-const latIn = document.getElementById("lat"), latV = document.getElementById("latv");
-latIn.addEventListener("input", () => {
-  LAT = latIn.value * Math.PI / 180; latV.textContent = latIn.value + "°";
-  buildGeom(); draw();
-});
 globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.4, 0));   // start slightly from above, both caps in view
 
 function resize() {
@@ -160,15 +154,31 @@ function place(el, local) {
 
 const cap = document.getElementById("caption"), formula = document.getElementById("formula");
 const deg = Math.PI / 180;
+// Middle of the visible part of the band, along the great circle from the view centre toward screen-down
+// (or screen-up if the band is only that way). Parametrise p(t) = cos t·v + sin t·d, |t| ≤ 90°; screen offset ∝ sin t.
+function bandMid(v, d) {
+  const s = Math.sin(LAT), inBand = t => Math.abs(Math.cos(t) * v.y + Math.sin(t) * d.y) <= s;
+  const N = 180, ts = []; for (let i = 0; i <= N; i++) ts.push(-Math.PI / 2 + Math.PI * i / N);
+  const runs = []; let cur = null;
+  for (const t of ts) { if (inBand(t)) { if (!cur) runs.push(cur = [t, t]); else cur[1] = t; } else cur = null; }
+  if (!runs.length) return null;
+  const run = runs.find(([a, b]) => a <= 0 && b >= 0) || runs.find(([a]) => a > 0) || runs[runs.length - 1];
+  const t = Math.asin((Math.sin(run[0]) + Math.sin(run[1])) / 2);
+  return v.clone().multiplyScalar(Math.cos(t)).addScaledVector(d, Math.sin(t));
+}
 function draw() {
-  renderer.render(scene, camera);
   const inv = globe.quaternion.clone().invert();
   const v = new THREE.Vector3(0, 0, 1).applyQuaternion(inv);                  // toward viewer, in globe coords
-  const below = new THREE.Vector3(0, -0.45, 1).normalize().applyQuaternion(inv); // a bit below screen centre
+  const down = new THREE.Vector3(0, -1, 0).applyQuaternion(inv);              // screen-down, in globe coords
+  const elev = Math.asin(Math.min(1, Math.abs(v.y)));                         // 0 at equator, 90° at a pole
+  LAT = (25 + 30 * elev / (Math.PI / 2)) * deg;
+  buildGeom();
+  renderer.render(scene, camera);
   const capLab = LAT + (Math.PI / 2 - LAT) * 0.42;    // keep labels inside their regions as LAT changes
   place(lp, onLat(v, capLab, 90 * deg));
   place(lq, onLat(v, -90 * deg, -capLab));
-  place(lb, onLat(below, -LAT * 0.5, LAT * 0.5));
+  const mid = bandMid(v, down);
+  if (mid) place(lb, mid); else lb.style.visibility = "hidden";
 
   const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
   // "not" + a name that already starts with "not" cancels: not (not x) → x
@@ -183,7 +193,7 @@ function draw() {
     lb.textContent = neg(names.p);
   } else {
     cap.innerHTML = `${P} and ${Q} is always false`; formula.textContent = "¬(p ∧ q)";
-    lb.textContent = "neither";
+    lb.textContent = `neither ${names.p} nor ${names.q}`;
   }
   if (!lp.isContentEditable) lp.textContent = names.p;
   if (!lq.isContentEditable) lq.textContent = names.q;
