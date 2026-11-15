@@ -16,7 +16,11 @@
   #caption .p { color:var(--p); } #caption .q { color:var(--q); }
   #formula { position:fixed; top:calc(18px + clamp(20px, 4.2vw, 34px)*1.4); left:0; right:0; text-align:center;
     color:var(--muted); font-size:15px; pointer-events:none; }
-  #hint { position:fixed; bottom:14px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
+  #latctl { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px;
+    color:var(--muted); font-size:12px; }
+  #latctl input { width:min(160px, 40vw); accent-color:var(--muted); }
+  #latv { min-width:3.2em; font-variant-numeric:tabular-nums; }
+  #hint { position:fixed; bottom:38px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
   .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); white-space:nowrap; font-weight:700;
     color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
   .lab.set { font-size:clamp(18px, 3.4vw, 28px); cursor:text; padding:2px 8px; border-radius:6px; outline:none; }
@@ -32,6 +36,7 @@
 <div id="lp" class="lab set" spellcheck="false">p</div>
 <div id="lq" class="lab set" spellcheck="false">q</div>
 <div id="lband" class="lab band"></div>
+<div id="latctl"><label for="lat">circles at ±</label><input id="lat" type="range" min="2" max="80" step="1" value="30"><span id="latv">30°</span></div>
 <div id="hint">Drag to rotate · click <b>p</b> or <b>q</b> to rename</div>
 
 <script type="importmap">
@@ -40,7 +45,7 @@
 <script type="module">
 import * as THREE from "three";
 
-const LAT = 30 * Math.PI / 180;             // the two circles sit at latitudes ±30°
+let LAT = 30 * Math.PI / 180;               // the two circles sit at latitudes ±LAT (slider)
 const stage = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -57,17 +62,29 @@ const globe = new THREE.Group(); scene.add(globe);
 const css = getComputedStyle(document.documentElement);
 const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, metalness: 0 });
 // SphereGeometry's poles are on the y axis; theta is measured down from +y.
-const capT = Math.PI / 2 - LAT;
-const pCap = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, 0, capT), mat(css.getPropertyValue("--p").trim()));
-const band = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, capT, 2 * LAT), mat(0xe9e5dc));
-const qCap = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, Math.PI - capT, capT), mat(css.getPropertyValue("--q").trim()));
-globe.add(pCap, band, qCap);
+const pCap = new THREE.Mesh(undefined, mat(css.getPropertyValue("--p").trim()));
+const band = new THREE.Mesh(undefined, mat(0xe9e5dc));
+const qCap = new THREE.Mesh(undefined, mat(css.getPropertyValue("--q").trim()));
 const ringMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.5 });
-for (const s of [1, -1]) {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.cos(LAT), 0.011, 12, 192), ringMat);
-  ring.rotation.x = Math.PI / 2; ring.position.y = s * Math.sin(LAT);
-  globe.add(ring);
+const rings = [1, -1].map(s => { const r = new THREE.Mesh(undefined, ringMat); r.rotation.x = Math.PI / 2; r.userData.s = s; return r; });
+globe.add(pCap, band, qCap, ...rings);
+function buildGeom() {
+  const capT = Math.PI / 2 - LAT;
+  for (const m of [pCap, band, qCap, ...rings]) m.geometry.dispose();
+  pCap.geometry = new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, 0, capT);
+  band.geometry = new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, capT, 2 * LAT);
+  qCap.geometry = new THREE.SphereGeometry(1, 96, 32, 0, 2 * Math.PI, Math.PI - capT, capT);
+  for (const r of rings) {
+    r.geometry = new THREE.TorusGeometry(Math.cos(LAT), 0.011, 12, 192);
+    r.position.y = r.userData.s * Math.sin(LAT);
+  }
 }
+buildGeom();
+const latIn = document.getElementById("lat"), latV = document.getElementById("latv");
+latIn.addEventListener("input", () => {
+  LAT = latIn.value * Math.PI / 180; latV.textContent = latIn.value + "°";
+  buildGeom(); draw();
+});
 globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.4, 0));   // start slightly from above, both caps in view
 
 function resize() {
@@ -148,9 +165,10 @@ function draw() {
   const inv = globe.quaternion.clone().invert();
   const v = new THREE.Vector3(0, 0, 1).applyQuaternion(inv);                  // toward viewer, in globe coords
   const below = new THREE.Vector3(0, -0.45, 1).normalize().applyQuaternion(inv); // a bit below screen centre
-  place(lp, onLat(v, 52 * deg, 90 * deg));
-  place(lq, onLat(v, -90 * deg, -52 * deg));
-  place(lb, onLat(below, -16 * deg, 16 * deg));
+  const capLab = LAT + (Math.PI / 2 - LAT) * 0.42;    // keep labels inside their regions as LAT changes
+  place(lp, onLat(v, capLab, 90 * deg));
+  place(lq, onLat(v, -90 * deg, -capLab));
+  place(lb, onLat(below, -LAT * 0.5, LAT * 0.5));
 
   const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
   const view = v.y > 0.55 ? "p" : v.y < -0.55 ? "q" : "both";   // elevation beyond ~33° → looking at one end
