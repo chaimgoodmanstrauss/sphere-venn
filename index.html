@@ -171,13 +171,16 @@ function draw() {
   place(lb, onLat(below, -LAT * 0.5, LAT * 0.5));
 
   const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
+  // "not" + a name that already starts with "not" cancels: not (not x) → x
+  const neg = n => /^not\s+/i.test(n) ? n.replace(/^not\s+/i, "") : "not " + n;
+  const negSpan = (k, n) => /^not\s+/i.test(n) ? `<span class="${k}">${esc(neg(n))}</span>` : `not <span class="${k}">${esc(n)}</span>`;
   const view = v.y > 0.55 ? "p" : v.y < -0.55 ? "q" : "both";   // elevation beyond ~33° → looking at one end
   if (view === "p") {
-    cap.innerHTML = `If ${P} then not ${Q}`; formula.textContent = "p → ¬q";
-    lb.textContent = "not " + names.q;
+    cap.innerHTML = `If ${P} then ${negSpan("q", names.q)}`; formula.textContent = "p → ¬q";
+    lb.textContent = neg(names.q);
   } else if (view === "q") {
-    cap.innerHTML = `If ${Q} then not ${P}`; formula.textContent = "q → ¬p";
-    lb.textContent = "not " + names.p;
+    cap.innerHTML = `If ${Q} then ${negSpan("p", names.p)}`; formula.textContent = "q → ¬p";
+    lb.textContent = neg(names.p);
   } else {
     cap.innerHTML = `${P} and ${Q} is always false`; formula.textContent = "¬(p ∧ q)";
     lb.textContent = "neither";
