@@ -11,13 +11,16 @@
   #stage { position:fixed; inset:0; touch-action:none; cursor:grab; }
   #stage.drag { cursor:grabbing; }
   canvas { display:block; }
-  #caption { position:fixed; top:18px; left:16px; right:16px; text-align:center; pointer-events:none;
-    font-size:clamp(20px, 4.2vw, 34px); font-weight:600; line-height:1.25; }
+  /* caption + formula stack in one block, so a caption that wraps to several lines pushes the formula down */
+  #top { position:fixed; top:18px; left:16px; right:16px; text-align:center; pointer-events:none; }
+  #caption { font-size:clamp(20px, 4.2vw, 34px); font-weight:600; line-height:1.25; }
+  /* a p or q name moves to a new line as a whole; it only wraps inside if it is wider than the screen */
+  #caption .p, #caption .q { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
   #caption .p { color:var(--p); } #caption .q { color:var(--q); }
-  #formula { position:fixed; top:calc(18px + clamp(20px, 4.2vw, 34px)*1.4); left:0; right:0; text-align:center;
-    color:var(--muted); font-size:15px; pointer-events:none; }
+  #formula { margin-top:4px; color:var(--muted); font-size:15px; }
   #hint { position:fixed; bottom:14px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
-  .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); white-space:nowrap; font-weight:700;
+  .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); font-weight:700;
+    width:max-content; max-width:min(var(--sphere-w, 60vw), calc(100vw - 32px)); text-align:center; overflow-wrap:anywhere; line-height:1.15;
     color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
   .lab.set, .lab.band { font-size:clamp(18px, 3.4vw, 28px); padding:2px 8px; }   /* p, q and the band label share one size */
   .lab.set { cursor:text; border-radius:6px; outline:none; }
@@ -28,8 +31,7 @@
 </head>
 <body>
 <div id="stage"></div>
-<div id="caption"></div>
-<div id="formula"></div>
+<div id="top"><div id="caption"></div><div id="formula"></div></div>
 <div id="lp" class="lab set" spellcheck="false">p</div>
 <div id="lq" class="lab set" spellcheck="false">q</div>
 <div id="lband" class="lab band"></div>
@@ -64,6 +66,17 @@ const qCap = new THREE.Mesh(undefined, mat(css.getPropertyValue("--q").trim()));
 const ringMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.5 });
 const rings = [1, -1].map(s => { const r = new THREE.Mesh(undefined, ringMat); r.rotation.x = Math.PI / 2; r.userData.s = s; return r; });
 globe.add(pCap, band, qCap, ...rings);
+// Outline at the sphere's visual boundary (silhouette), shown when one cap is out of sight.
+// With the camera at distance D the silhouette circle sits at z = 1/D with radius √(1 − 1/D²); nudge it out by the tube width.
+const CAM_D = camera.position.z;
+const limb = new THREE.Mesh(new THREE.TorusGeometry(Math.sqrt(1 - 1 / CAM_D ** 2) + 0.011, 0.011, 12, 256), ringMat);
+limb.position.z = 1 / CAM_D; limb.visible = false;
+scene.add(limb);
+// Is any of the cap (sign = +1 for p, −1 for q) in front of the silhouette, seen from camL (globe coords)?
+function capInSight(sign, camL) {
+  const toPole = Math.acos(Math.max(-1, Math.min(1, sign * camL.y / camL.length())));
+  return Math.cos(Math.max(0, toPole - (Math.PI / 2 - LAT))) > 1 / camL.length();
+}
 let builtLAT = null;
 function buildGeom() {
   if (builtLAT !== null && Math.abs(builtLAT - LAT) < 0.002) return;
@@ -85,7 +98,11 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h); camera.aspect = w / h;
   camera.fov = w < h ? 30 * Math.min(1.7, h / w) : 30;           // keep the whole sphere on narrow screens
-  camera.updateProjectionMatrix(); draw();
+  camera.updateProjectionMatrix();
+  // on-screen diameter of the sphere; labels wrap to ~70% of it
+  const rPx = Math.tan(Math.asin(1 / camera.position.z)) / Math.tan(camera.fov * Math.PI / 360) * h / 2;
+  document.documentElement.style.setProperty("--sphere-w", Math.round(1.4 * rPx) + "px");
+  draw();
 }
 addEventListener("resize", resize);
 
@@ -143,6 +160,31 @@ function onLat(d, lo, hi) {
   let h = Math.hypot(d.x, d.z); const ax = h > 1e-6 ? d.x / h : 0, az = h > 1e-6 ? d.z / h : 1;
   return new THREE.Vector3(Math.cos(lat) * ax, Math.sin(lat), Math.cos(lat) * az);
 }
+// Centre of the cap's apparent (projected, visible) area: sample the cap at equal area,
+// weight each sample by its foreshortening toward the camera, average, then project.
+const CAP_NL = 24, CAP_NA = 48;
+function capCentre(sign, camL) {
+  const c = new THREE.Vector3(), n = new THREE.Vector3(), d = new THREE.Vector3(); let W = 0;
+  const z0 = Math.sin(LAT);
+  for (let i = 0; i < CAP_NL; i++) {
+    const z = z0 + (1 - z0) * (i + 0.5) / CAP_NL, r = Math.sqrt(1 - z * z);
+    for (let j = 0; j < CAP_NA; j++) {
+      const a = 2 * Math.PI * (j + 0.5) / CAP_NA;
+      n.set(r * Math.cos(a), sign * z, r * Math.sin(a));
+      const w = n.dot(d.copy(camL).sub(n).normalize());
+      if (w > 0) { c.addScaledVector(n, w); W += w; }
+    }
+  }
+  return W > 0.0005 * CAP_NL * CAP_NA ? c.multiplyScalar(1 / W) : null;
+}
+function placeAt(el, local, show) {
+  if (local) {
+    const s = local.clone().applyQuaternion(globe.quaternion).project(camera);
+    el.style.left = ((s.x + 1) / 2 * innerWidth) + "px";
+    el.style.top = ((1 - s.y) / 2 * innerHeight) + "px";
+  }
+  el.style.visibility = (local && show) || el.isContentEditable ? "visible" : "hidden";
+}
 function place(el, local) {
   const w = local.clone().applyQuaternion(globe.quaternion);
   const facing = w.dot(camera.position.clone().sub(w).normalize());
@@ -163,8 +205,11 @@ function bandMid(v, d) {
   for (const t of ts) { if (inBand(t)) { if (!cur) runs.push(cur = [t, t]); else cur[1] = t; } else cur = null; }
   if (!runs.length) return null;
   const run = runs.find(([a, b]) => a <= 0 && b >= 0) || runs.find(([a]) => a > 0) || runs[runs.length - 1];
-  const t = Math.asin((Math.sin(run[0]) + Math.sin(run[1])) / 2);
-  return v.clone().multiplyScalar(Math.cos(t)).addScaledVector(d, Math.sin(t));
+  // midpoint of the two ends on screen (perspective-correct), returned as a point in globe coords
+  const end = t => v.clone().multiplyScalar(Math.cos(t)).addScaledVector(d, Math.sin(t)).applyQuaternion(globe.quaternion).project(camera);
+  const a = end(run[0]), b = end(run[1]);
+  return new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2).unproject(camera)
+    .applyQuaternion(globe.quaternion.clone().invert());
 }
 function draw() {
   const inv = globe.quaternion.clone().invert();
@@ -173,30 +218,32 @@ function draw() {
   const elev = Math.asin(Math.min(1, Math.abs(v.y)));                         // 0 at equator, 90° at a pole
   LAT = (25 + 30 * elev / (Math.PI / 2)) * deg;
   buildGeom();
-  renderer.render(scene, camera);
-  const capLab = LAT + (Math.PI / 2 - LAT) * 0.42;    // keep labels inside their regions as LAT changes
-  place(lp, onLat(v, capLab, 90 * deg));
-  place(lq, onLat(v, -90 * deg, -capLab));
+  const camL = camera.position.clone().applyQuaternion(inv);                  // camera, in globe coords
+  placeAt(lp, capCentre(1, camL), true);
+  placeAt(lq, capCentre(-1, camL), true);
   const mid = bandMid(v, down);
-  if (mid) place(lb, mid); else lb.style.visibility = "hidden";
+  placeAt(lb, mid, true);
 
   const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
   // "not" + a name that already starts with "not" cancels: not (not x) → x
   const neg = n => /^not\s+/i.test(n) ? n.replace(/^not\s+/i, "") : "not " + n;
   const negSpan = (k, n) => /^not\s+/i.test(n) ? `<span class="${k}">${esc(neg(n))}</span>` : `not <span class="${k}">${esc(n)}</span>`;
-  const view = v.y > 0.55 ? "p" : v.y < -0.55 ? "q" : "both";   // elevation beyond ~33° → looking at one end
+  // the view (and the band's label) switches exactly when the far cap drops out of sight
+  const view = !capInSight(-1, camL) ? "p" : !capInSight(1, camL) ? "q" : "both";
   if (view === "p") {
-    cap.innerHTML = `If ${P} then ${negSpan("q", names.q)}`; formula.textContent = "p → ¬q";
+    cap.innerHTML = `If ${P} then ${negSpan("q", names.q)}.`; formula.textContent = "p → ¬q";
     lb.textContent = neg(names.q);
   } else if (view === "q") {
-    cap.innerHTML = `If ${Q} then ${negSpan("p", names.p)}`; formula.textContent = "q → ¬p";
+    cap.innerHTML = `If ${Q} then ${negSpan("p", names.p)}.`; formula.textContent = "q → ¬p";
     lb.textContent = neg(names.p);
   } else {
-    cap.innerHTML = `${P} and ${Q} is always false`; formula.textContent = "¬(p ∧ q)";
+    cap.innerHTML = `${P} and ${Q} is always false.`; formula.textContent = "¬(p ∧ q)";
     lb.textContent = `neither ${names.p} nor ${names.q}`;
   }
   if (!lp.isContentEditable) lp.textContent = names.p;
   if (!lq.isContentEditable) lq.textContent = names.q;
+  limb.visible = view !== "both";
+  renderer.render(scene, camera);
 }
 resize();
 </script>
