@@ -27,6 +27,8 @@
   .lab.set:hover { background:rgba(255,255,255,.18); }
   .lab.set[contenteditable="true"] { background:rgba(255,255,255,.92); color:var(--ink); text-shadow:none; cursor:text; }
   .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); pointer-events:none; }
+  /* "not x" on the shaded underside of the sphere: light text for contrast */
+  .lab.band.dim { color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6); }
 </style>
 </head>
 <body>
@@ -208,8 +210,16 @@ function bandMid(v, d) {
   // midpoint of the two ends on screen (perspective-correct), returned as a point in globe coords
   const end = t => v.clone().multiplyScalar(Math.cos(t)).addScaledVector(d, Math.sin(t)).applyQuaternion(globe.quaternion).project(camera);
   const a = end(run[0]), b = end(run[1]);
-  return new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2).unproject(camera)
+  const pt = new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2).unproject(camera)
     .applyQuaternion(globe.quaternion.clone().invert());
+  pt.userData = { h: Math.abs(a.y - b.y) };       // on-screen height of this stretch of grey (NDC)
+  return pt;
+}
+// "not p" / "not q": put the label where the grey is tallest — above or below the coloured cap.
+function bandTallest(v, down) {
+  const lo = bandMid(v, down), hi = bandMid(v, down.clone().negate());
+  if (!lo || !hi) return lo || hi;
+  return hi.userData.h > lo.userData.h ? hi : lo;
 }
 function draw() {
   const inv = globe.quaternion.clone().invert();
@@ -221,15 +231,15 @@ function draw() {
   const camL = camera.position.clone().applyQuaternion(inv);                  // camera, in globe coords
   placeAt(lp, capCentre(1, camL), true);
   placeAt(lq, capCentre(-1, camL), true);
-  const mid = bandMid(v, down);
+  // the view (and the band's label) switches exactly when the far cap drops out of sight
+  const view = !capInSight(-1, camL) ? "p" : !capInSight(1, camL) ? "q" : "both";
+  const mid = view === "both" ? bandMid(v, down) : bandTallest(v, down);
   placeAt(lb, mid, true);
 
   const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
   // "not" + a name that already starts with "not" cancels: not (not x) → x
   const neg = n => /^not\s+/i.test(n) ? n.replace(/^not\s+/i, "") : "not " + n;
   const negSpan = (k, n) => /^not\s+/i.test(n) ? `<span class="${k}">${esc(neg(n))}</span>` : `not <span class="${k}">${esc(n)}</span>`;
-  // the view (and the band's label) switches exactly when the far cap drops out of sight
-  const view = !capInSight(-1, camL) ? "p" : !capInSight(1, camL) ? "q" : "both";
   if (view === "p") {
     cap.innerHTML = `If ${P} then ${negSpan("q", names.q)}.`; formula.textContent = "p → ¬q";
     lb.textContent = neg(names.q);
@@ -244,8 +254,21 @@ function draw() {
   if (!lq.isContentEditable) lq.textContent = names.q;
   limb.visible = view !== "both";
   renderer.render(scene, camera);
+  lb.classList.toggle("dim", view !== "both" && mid !== null && shadeAt(lb) < DIM_LUM);
+}
+// Mean brightness (0..1) of the rendered sphere in a small patch under a label's centre.
+// Read straight after render(), so the drawing buffer is still valid.
+const DIM_LUM = 0.62, gl = renderer.getContext(), px = new Uint8Array(4 * 25);
+function shadeAt(el) {
+  const k = renderer.getPixelRatio();
+  const x = Math.round(parseFloat(el.style.left) * k) - 2, y = Math.round((innerHeight - parseFloat(el.style.top)) * k) - 2;
+  gl.readPixels(x, y, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let L = 0, n = 0;
+  for (let i = 0; i < 100; i += 4) if (px[i + 3] > 200) { L += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; n++; }
+  return n ? L / n : 1;
 }
 resize();
+edit(lp); draw();                            // open with the p label being edited, its text selected
 </script>
 </body>
 </html>
