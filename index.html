@@ -29,6 +29,12 @@
   .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); pointer-events:none; }
   /* "not x" on the shaded underside of the sphere: light text for contrast */
   .lab.band.dim { color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+  /* opening hint bubble, to the left of the p label; gone on first click or keystroke */
+  #tip { position:fixed; left:0; top:0; transform:translate(-100%,-50%); white-space:nowrap; pointer-events:none;
+    background:#fff; color:var(--ink); font-size:14px; padding:6px 10px; border-radius:6px;
+    box-shadow:0 2px 8px rgba(0,0,0,.25); }
+  #tip::after { content:""; position:absolute; right:-6px; top:50%; margin-top:-6px;
+    border:6px solid transparent; border-right:0; border-left-color:#fff; }
 </style>
 </head>
 <body>
@@ -37,6 +43,7 @@
 <div id="lp" class="lab set" spellcheck="false">p</div>
 <div id="lq" class="lab set" spellcheck="false">q</div>
 <div id="lband" class="lab band"></div>
+<div id="tip">type something</div>
 <div id="hint">Drag to rotate · click <b>p</b> or <b>q</b> to rename</div>
 
 <script type="importmap">
@@ -269,6 +276,11 @@ function shadeAt(el) {
 }
 resize();
 edit(lp); draw();                            // open with the p label being edited, its text selected
+// "type something" bubble to the left of p, removed on the first click or keystroke
+const tip = document.getElementById("tip"), r = lp.getBoundingClientRect();
+tip.style.left = (r.left - 10) + "px"; tip.style.top = (r.top + r.height / 2) + "px";
+const dropTip = () => { tip.remove(); removeEventListener("pointerdown", dropTip, true); removeEventListener("keydown", dropTip, true); };
+addEventListener("pointerdown", dropTip, true); addEventListener("keydown", dropTip, true);
 </script>
 </body>
 </html>
