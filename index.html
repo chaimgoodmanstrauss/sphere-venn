@@ -18,7 +18,6 @@
   #caption .p, #caption .q { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
   #caption .p { color:var(--p); } #caption .q { color:var(--q); }
   #formula { margin-top:4px; color:var(--muted); font-size:15px; }
-  #hint { position:fixed; bottom:14px; left:16px; right:16px; text-align:center; color:var(--muted); font-size:13px; pointer-events:none; }
   .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); font-weight:700;
     width:max-content; max-width:min(var(--sphere-w, 60vw), calc(100vw - 32px)); text-align:center; overflow-wrap:anywhere; line-height:1.15;
     color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
@@ -40,11 +39,10 @@
 <body>
 <div id="stage"></div>
 <div id="top"><div id="caption"></div><div id="formula"></div></div>
-<div id="lp" class="lab set" spellcheck="false">p</div>
-<div id="lq" class="lab set" spellcheck="false">q</div>
+<div id="lp" class="lab set" spellcheck="false">cat</div>
+<div id="lq" class="lab set" spellcheck="false">dog</div>
 <div id="lband" class="lab band"></div>
 <div id="tip">type something</div>
-<div id="hint">Drag to rotate · click <b>p</b> or <b>q</b> to rename</div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -145,7 +143,8 @@ stage.addEventListener("pointerup", e => {
 
 // ---- labels ----
 const lp = document.getElementById("lp"), lq = document.getElementById("lq"), lb = document.getElementById("lband");
-const names = { p: "p", q: "q" };
+const DEFAULTS = { p: "cat", q: "dog" };
+const names = { ...DEFAULTS };
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function edit(el) {
   if (el.isContentEditable) return;
@@ -159,7 +158,7 @@ for (const [el, k] of [[lp, "p"], [lq, "q"]]) {
     if (e.key === "Enter") { e.preventDefault(); el.blur(); }
     if (e.key === "Escape") { el.textContent = names[k]; el.blur(); }
   });
-  el.addEventListener("input", () => { names[k] = el.textContent.trim() || k; draw(); });
+  el.addEventListener("input", () => { names[k] = el.textContent.trim() || DEFAULTS[k]; draw(); });
   el.addEventListener("blur", () => { el.contentEditable = "false"; el.textContent = names[k]; draw(); });
 }
 
