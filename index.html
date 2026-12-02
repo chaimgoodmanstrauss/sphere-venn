@@ -17,7 +17,7 @@
   /* a p or q name moves to a new line as a whole; it only wraps inside if it is wider than the screen */
   #caption .p, #caption .q { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
   #caption .p { color:var(--p); } #caption .q { color:var(--q); }
-  #formula { margin-top:4px; color:var(--muted); font-size:15px; }
+  #formula { margin-top:6px; color:var(--muted); font-size:clamp(18px, 3vw, 24px); }
   .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); font-weight:700;
     width:max-content; max-width:min(var(--sphere-w, 60vw), calc(100vw - 32px)); text-align:center; overflow-wrap:anywhere; line-height:1.15;
     color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
@@ -25,6 +25,13 @@
   .lab.set { cursor:text; border-radius:6px; outline:none; }
   .lab.set:hover { background:rgba(255,255,255,.18); }
   .lab.set[contenteditable="true"] { background:rgba(255,255,255,.92); color:var(--ink); text-shadow:none; cursor:text; }
+  /* p and q in the caption are editable too */
+  #caption span[data-k] { pointer-events:auto; cursor:text; border-radius:6px; outline:none; padding:0 3px; }
+  #caption span[data-k]:hover { background:rgba(0,0,0,.06); }
+  #caption span[data-k][contenteditable="true"] { background:#fff; box-shadow:0 0 0 1px rgba(0,0,0,.15); }
+  /* iPad / iPhone: no text editing at all, labels are plain text */
+  .noedit .lab.set, .noedit #caption span[data-k] { cursor:inherit; pointer-events:none; }
+  .noedit .lab.set:hover, .noedit #caption span[data-k]:hover { background:none; }
   .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); pointer-events:none; }
   /* "not x" on the shaded underside of the sphere: light text for contrast */
   .lab.band.dim { color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6); }
@@ -104,7 +111,7 @@ globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.4, 0));   // start slight
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h); camera.aspect = w / h;
-  camera.fov = w < h ? 30 * Math.min(1.7, h / w) : 30;           // keep the whole sphere on narrow screens
+  camera.fov = (w < h ? 33 * Math.min(1.7, h / w) : 33);         // a little smaller than the screen, room for the caption; whole sphere on narrow screens
   camera.updateProjectionMatrix();
   // on-screen diameter of the sphere; labels wrap to ~70% of it
   const rPx = Math.tan(Math.asin(1 / camera.position.z)) / Math.tan(camera.fov * Math.PI / 360) * h / 2;
@@ -137,6 +144,7 @@ stage.addEventListener("pointerup", e => {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1), camera);
   const hit = ray.intersectObjects([pCap, qCap, band])[0];
+  if (NOEDIT) return;
   if (hit && hit.object === pCap) edit(lp);
   if (hit && hit.object === qCap) edit(lq);
 });
@@ -146,8 +154,11 @@ const lp = document.getElementById("lp"), lq = document.getElementById("lq"), lb
 const DEFAULTS = { p: "cat", q: "dog" };
 const names = { ...DEFAULTS };
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// iPad / iPhone (iPadOS reports itself as a Mac with touch): no text editing there
+const NOEDIT = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+if (NOEDIT) document.body.classList.add("noedit");
 function edit(el) {
-  if (el.isContentEditable) return;
+  if (NOEDIT || el.isContentEditable) return;
   el.contentEditable = "true"; el.focus();
   const r = document.createRange(); r.selectNodeContents(el);
   const s = getSelection(); s.removeAllRanges(); s.addRange(r);
@@ -161,6 +172,21 @@ for (const [el, k] of [[lp, "p"], [lq, "q"]]) {
   el.addEventListener("input", () => { names[k] = el.textContent.trim() || DEFAULTS[k]; draw(); });
   el.addEventListener("blur", () => { el.contentEditable = "false"; el.textContent = names[k]; draw(); });
 }
+// p / q in the caption: span[data-k] holds names[k], or for data-neg its "not"-stripped form (name = "not " + text)
+const capName = sp => { const t = sp.textContent.trim(); return t ? (sp.dataset.neg ? "not " + t : t) : DEFAULTS[sp.dataset.k]; };
+const capEl = document.getElementById("caption");
+capEl.addEventListener("click", e => { const sp = e.target.closest("span[data-k]"); if (sp && !sp.isContentEditable) { sp.dataset.orig = names[sp.dataset.k]; edit(sp); } });
+capEl.addEventListener("keydown", e => {
+  const sp = e.target.closest("span[data-k]"); if (!sp) return;
+  if (e.key === "Enter") { e.preventDefault(); sp.blur(); }
+  if (e.key === "Escape") { sp.dataset.cancel = "1"; names[sp.dataset.k] = sp.dataset.orig; sp.blur(); }
+});
+capEl.addEventListener("input", e => { const sp = e.target.closest("span[data-k]"); if (sp) { names[sp.dataset.k] = capName(sp); draw(); } });
+capEl.addEventListener("focusout", e => {
+  const sp = e.target.closest("span[data-k]"); if (!sp) return;
+  if (!sp.dataset.cancel) names[sp.dataset.k] = capName(sp);
+  sp.contentEditable = "false"; draw();
+});
 
 // Point (unit sphere, local coords) at latitude clamped to [lo,hi], same azimuth as direction d.
 function onLat(d, lo, hi) {
@@ -242,18 +268,21 @@ function draw() {
   const mid = view === "both" ? bandMid(v, down) : bandTallest(v, down);
   placeAt(lb, mid, true);
 
-  const P = `<span class="p">${esc(names.p)}</span>`, Q = `<span class="q">${esc(names.q)}</span>`;
+  const P = `<span class="p" data-k="p" spellcheck="false">${esc(names.p)}</span>`, Q = `<span class="q" data-k="q" spellcheck="false">${esc(names.q)}</span>`;
   // "not" + a name that already starts with "not" cancels: not (not x) → x
   const neg = n => /^not\s+/i.test(n) ? n.replace(/^not\s+/i, "") : "not " + n;
-  const negSpan = (k, n) => /^not\s+/i.test(n) ? `<span class="${k}">${esc(neg(n))}</span>` : `not <span class="${k}">${esc(n)}</span>`;
+  const negSpan = (k, n) => /^not\s+/i.test(n) ? `<span class="${k}" data-k="${k}" data-neg="1" spellcheck="false">${esc(neg(n))}</span>`
+                                               : `not <span class="${k}" data-k="${k}" spellcheck="false">${esc(n)}</span>`;
+  const capEditing = cap.contains(document.activeElement) && document.activeElement.isContentEditable;
+  const setCap = html => { if (!capEditing) cap.innerHTML = html; };
   if (view === "p") {
-    cap.innerHTML = `If ${P} then ${negSpan("q", names.q)}.`; formula.textContent = "p → ¬q";
+    setCap(`If ${P} then ${negSpan("q", names.q)}.`); formula.textContent = "p → ¬q";
     lb.textContent = neg(names.q);
   } else if (view === "q") {
-    cap.innerHTML = `If ${Q} then ${negSpan("p", names.p)}.`; formula.textContent = "q → ¬p";
+    setCap(`If ${Q} then ${negSpan("p", names.p)}.`); formula.textContent = "q → ¬p";
     lb.textContent = neg(names.p);
   } else {
-    cap.innerHTML = `${P} and ${Q} is always false.`; formula.textContent = "¬(p ∧ q)";
+    setCap(`${P} and ${Q} is always false.`); formula.textContent = "¬(p ∧ q)";
     lb.textContent = `neither ${names.p} nor ${names.q}`;
   }
   if (!lp.isContentEditable) lp.textContent = names.p;
@@ -274,12 +303,15 @@ function shadeAt(el) {
   return n ? L / n : 1;
 }
 resize();
-edit(lp); draw();                            // open with the p label being edited, its text selected
-// "type something" bubble to the left of p, removed on the first click or keystroke
-const tip = document.getElementById("tip"), r = lp.getBoundingClientRect();
+edit(lp); draw();                            // open with the p label being edited, its text selected (not on iPad)
+// "type something" bubble to the left of p, removed on the first click or keystroke (not on iPad)
+const tip = document.getElementById("tip");
+if (NOEDIT) tip.remove(); else {
+const r = lp.getBoundingClientRect();
 tip.style.left = (r.left - 10) + "px"; tip.style.top = (r.top + r.height / 2) + "px";
 const dropTip = () => { tip.remove(); removeEventListener("pointerdown", dropTip, true); removeEventListener("keydown", dropTip, true); };
 addEventListener("pointerdown", dropTip, true); addEventListener("keydown", dropTip, true);
+}
 </script>
 </body>
 </html>
