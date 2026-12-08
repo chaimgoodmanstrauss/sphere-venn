@@ -3,7 +3,7 @@
   "cat": "Logic & Number",
   "icon": "rings",
   "img": "icons/sphere-venn.jpg",
-  "desc": "The contrapositive in a simple spherical Venn diagram.",
+  "desc": "The contrapositive in a spherical Venn diagram.",
   "path": "sphere-venn/",
   "live": true
 }

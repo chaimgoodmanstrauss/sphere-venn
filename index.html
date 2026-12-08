@@ -13,22 +13,22 @@
   canvas { display:block; }
   /* caption + formula stack in one block, so a caption that wraps to several lines pushes the formula down */
   #top { position:fixed; top:18px; left:16px; right:16px; text-align:center; pointer-events:none; }
-  #caption { font-size:clamp(20px, 4.2vw, 34px); font-weight:600; line-height:1.25; }
+  #caption { font-size:calc(var(--D, 550px) * 0.062); font-weight:600; line-height:1.25; }
   /* a p or q name moves to a new line as a whole; it only wraps inside if it is wider than the screen */
   #caption .p, #caption .q { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
   #caption .p { color:var(--p); } #caption .q { color:var(--q); }
-  #formula { margin-top:6px; color:var(--muted); font-size:clamp(18px, 3vw, 24px); }
+  #formula { margin-top:6px; color:var(--muted); font-size:calc(var(--D, 550px) * 0.044); }
   .lab { position:fixed; left:0; top:0; transform:translate(-50%,-50%); font-weight:700;
     width:max-content; max-width:min(var(--sphere-w, 60vw), calc(100vw - 32px)); text-align:center; overflow-wrap:anywhere; line-height:1.15;
     color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.55); user-select:none; }
-  .lab.set, .lab.band { font-size:clamp(18px, 3.4vw, 28px); padding:2px 8px; }   /* p, q and the band label share one size */
+  .lab.set, .lab.band { font-size:calc(var(--D, 550px) * 0.051); padding:2px 8px; }   /* p, q and the band label share one size */
   .lab.set { cursor:text; border-radius:6px; outline:none; }
   .lab.set:hover { background:rgba(255,255,255,.18); }
   .lab.set[contenteditable="true"] { background:rgba(255,255,255,.92); color:var(--ink); text-shadow:none; cursor:text; }
   /* p and q in the caption are editable too */
   /* p and q inside the grey band's label: coloured, editable */
   .lab.band .p { color:var(--p); } .lab.band .q { color:var(--q); }
-  .lab.band.dim .p { color:#9cc0ff; } .lab.band.dim .q { color:#ffc27a; }
+  .lab.band .p, .lab.band .q { text-shadow:none; }   /* no glow under the coloured names */
   .lab.band span[data-k][contenteditable="true"] { color:var(--ink); text-shadow:none; }
   #caption span[data-k], .lab.band span[data-k] { pointer-events:auto; cursor:text; border-radius:6px; outline:none; padding:0 3px; }
   #caption span[data-k]:hover, .lab.band span[data-k]:hover { background:rgba(0,0,0,.06); }
@@ -37,7 +37,7 @@
   .noedit .lab.set, .noedit #caption span[data-k], .noedit .lab.band span[data-k] { cursor:inherit; pointer-events:none; }
   .noedit .lab.set:hover, .noedit #caption span[data-k]:hover, .noedit .lab.band span[data-k]:hover { background:none; }
   .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); pointer-events:none; }
-  /* "not x" on the shaded underside of the sphere: light text for contrast */
+  /* "not" on the shaded underside of the sphere: light text for contrast (the coloured name keeps its colour) */
   .lab.band.dim { color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6); }
   /* opening hint bubble, to the left of the p label; gone on first click or keystroke */
   #tip { position:fixed; left:0; top:0; transform:translate(-100%,-50%); white-space:nowrap; pointer-events:none;
@@ -115,10 +115,12 @@ globe.quaternion.setFromEuler(new THREE.Euler(0.35, -0.4, 0));   // start slight
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h); camera.aspect = w / h;
-  camera.fov = (w < h ? 33 * Math.min(1.7, h / w) : 33);         // a little smaller than the screen, room for the caption; whole sphere on narrow screens
+  // sphere's on-screen diameter is always min(79% of width, 68% of height); the field of view is solved to give that
+  const rPx = Math.min(0.395 * w, 0.34 * h), k = Math.tan(Math.asin(1 / camera.position.z));
+  camera.fov = 2 * Math.atan(k * h / 2 / rPx) * 180 / Math.PI;
   camera.updateProjectionMatrix();
-  // on-screen diameter of the sphere; labels wrap to ~70% of it
-  const rPx = Math.tan(Math.asin(1 / camera.position.z)) / Math.tan(camera.fov * Math.PI / 360) * h / 2;
+  // all text scales with the sphere (--D); labels wrap to ~70% of it
+  document.documentElement.style.setProperty("--D", Math.round(2 * rPx) + "px");
   document.documentElement.style.setProperty("--sphere-w", Math.round(1.4 * rPx) + "px");
   draw();
 }
@@ -320,5 +322,6 @@ const dropTip = () => { tip.remove(); removeEventListener("pointerdown", dropTip
 addEventListener("pointerdown", dropTip, true); addEventListener("keydown", dropTip, true);
 }
 </script>
+<script src="https://chaimgoodmanstrauss.com/gallery-button.js" defer></script>
 </body>
 </html>
