@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sphere Venn</title>
+<!-- og:begin (link previews; written by claude-code-sessions/og-tags.py, edit there) -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Chaim Goodman-Strauss">
+<meta property="og:title" content="Sphere Venn">
+<meta property="og:description" content="The contrapositive in a spherical Venn diagram.">
+<meta property="og:url" content="https://chaimgoodmanstrauss.com/sphere-venn/">
+<meta property="og:image" content="https://chaimgoodmanstrauss.com/icons/sphere-venn.jpg?v=2fb731e5">
+<meta property="og:image:alt" content="Sphere Venn">
+<meta name="twitter:card" content="summary">
+<meta name="description" content="The contrapositive in a spherical Venn diagram.">
+<!-- og:end -->
 <link rel="stylesheet" href="https://chaimgoodmanstrauss.com/cgs-ui.css?v=2026120811">
 <style>
   :root { --bg:#f5f3ee; --ink:#1d1f24; --muted:#6b6f78; --p:#2f6fd6; --q:#e0831a; }
@@ -27,9 +38,9 @@
   .lab.set:hover { background:rgba(255,255,255,.18); }
   .lab.set[contenteditable="true"] { background:rgba(255,255,255,.92); color:var(--ink); text-shadow:none; cursor:text; }
   /* p and q in the caption are editable too */
-  /* p and q inside the grey band's label: coloured, editable */
+  /* p and q inside the gray band's label: colored, editable */
   .lab.band .p { color:var(--p); } .lab.band .q { color:var(--q); }
-  .lab.band .p, .lab.band .q { text-shadow:none; }   /* no glow under the coloured names */
+  .lab.band .p, .lab.band .q { text-shadow:none; }   /* no glow under the colored names */
   .lab.band span[data-k][contenteditable="true"] { color:var(--ink); text-shadow:none; }
   #caption span[data-k], .lab.band span[data-k] { pointer-events:auto; cursor:text; border-radius:6px; outline:none; padding:0 3px; }
   #caption span[data-k]:hover, .lab.band span[data-k]:hover { background:rgba(0,0,0,.06); }
@@ -38,7 +49,7 @@
   .noedit .lab.set, .noedit #caption span[data-k], .noedit .lab.band span[data-k] { cursor:inherit; pointer-events:none; }
   .noedit .lab.set:hover, .noedit #caption span[data-k]:hover, .noedit .lab.band span[data-k]:hover { background:none; }
   .lab.band { color:var(--ink); text-shadow:0 1px 2px rgba(255,255,255,.8); pointer-events:none; }
-  /* "not" on the shaded underside of the sphere: light text for contrast (the coloured name keeps its colour) */
+  /* "not" on the shaded underside of the sphere: light text for contrast (the colored name keeps its color) */
   .lab.band.dim { color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6); }
   /* opening hint bubble, to the left of the p label; gone on first click or keystroke */
   #tip { position:fixed; left:0; top:0; transform:translate(-100%,-50%); white-space:nowrap; pointer-events:none;
@@ -202,7 +213,7 @@ function onLat(d, lo, hi) {
   let h = Math.hypot(d.x, d.z); const ax = h > 1e-6 ? d.x / h : 0, az = h > 1e-6 ? d.z / h : 1;
   return new THREE.Vector3(Math.cos(lat) * ax, Math.sin(lat), Math.cos(lat) * az);
 }
-// Centre of the cap's apparent (projected, visible) area: sample the cap at equal area,
+// Center of the cap's apparent (projected, visible) area: sample the cap at equal area,
 // weight each sample by its foreshortening toward the camera, average, then project.
 const CAP_NL = 24, CAP_NA = 48;
 function capCentre(sign, camL) {
@@ -238,8 +249,8 @@ function place(el, local) {
 
 const cap = document.getElementById("caption"), formula = document.getElementById("formula");
 const deg = Math.PI / 180;
-// Middle of the visible part of the band, along the great circle from the view centre toward screen-down
-// (or screen-up if the band is only that way). Parametrise p(t) = cos t·v + sin t·d, |t| ≤ 90°; screen offset ∝ sin t.
+// Middle of the visible part of the band, along the great circle from the view center toward screen-down
+// (or screen-up if the band is only that way). Parametrize p(t) = cos t·v + sin t·d, |t| ≤ 90°; screen offset ∝ sin t.
 function bandMid(v, d) {
   const s = Math.sin(LAT), inBand = t => Math.abs(Math.cos(t) * v.y + Math.sin(t) * d.y) <= s;
   const N = 180, ts = []; for (let i = 0; i <= N; i++) ts.push(-Math.PI / 2 + Math.PI * i / N);
@@ -252,10 +263,10 @@ function bandMid(v, d) {
   const a = end(run[0]), b = end(run[1]);
   const pt = new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2).unproject(camera)
     .applyQuaternion(globe.quaternion.clone().invert());
-  pt.userData = { h: Math.abs(a.y - b.y) };       // on-screen height of this stretch of grey (NDC)
+  pt.userData = { h: Math.abs(a.y - b.y) };       // on-screen height of this stretch of gray (NDC)
   return pt;
 }
-// "not p" / "not q": put the label where the grey is tallest — above or below the coloured cap.
+// "not p" / "not q": put the label where the gray is tallest — above or below the colored cap.
 function bandTallest(v, down) {
   const lo = bandMid(v, down), hi = bandMid(v, down.clone().negate());
   if (!lo || !hi) return lo || hi;
@@ -301,7 +312,7 @@ function draw() {
   renderer.render(scene, camera);
   lb.classList.toggle("dim", view !== "both" && mid !== null && shadeAt(lb) < DIM_LUM);
 }
-// Mean brightness (0..1) of the rendered sphere in a small patch under a label's centre.
+// Mean brightness (0..1) of the rendered sphere in a small patch under a label's center.
 // Read straight after render(), so the drawing buffer is still valid.
 const DIM_LUM = 0.62, gl = renderer.getContext(), px = new Uint8Array(4 * 25);
 function shadeAt(el) {
